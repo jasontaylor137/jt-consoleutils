@@ -36,7 +36,11 @@ pub struct MockShell {
    /// test script a sequence of run_command outcomes — including captured
    /// stderr, which the `run_success` flag alone cannot express. If empty,
    /// falls back to `CommandResult { success: run_success, stderr: "" }`.
-   pub run_command_results: RefCell<VecDeque<CommandResult>>
+   pub run_command_results: RefCell<VecDeque<CommandResult>>,
+   /// Queue of results for `command_output` calls; pops front on each call.
+   /// `Err(message)` becomes a `ShellError::Failed`. If empty, falls back to
+   /// `command_output_ok` / `command_output_value`.
+   pub command_output_results: RefCell<VecDeque<Result<String, String>>>
 }
 
 impl Default for MockShell {
@@ -57,7 +61,8 @@ impl MockShell {
          command_output_value: String::new(),
          command_output_ok: true,
          exec_capture_results: RefCell::new(VecDeque::new()),
-         run_command_results: RefCell::new(VecDeque::new())
+         run_command_results: RefCell::new(VecDeque::new()),
+         command_output_results: RefCell::new(VecDeque::new())
       }
    }
 
@@ -88,6 +93,14 @@ impl MockShell {
    /// `run_success` flag alone cannot carry stderr).
    pub fn push_run(&self, result: CommandResult) {
       self.run_command_results.borrow_mut().push_back(result);
+   }
+
+   /// Push a result onto the back of the `command_output` queue.
+   ///
+   /// Each call to `command_output` pops one result from the front, so a test
+   /// can script a sequence such as "fails, then succeeds with this stdout".
+   pub fn push_output(&self, result: Result<String, String>) {
+      self.command_output_results.borrow_mut().push_back(result);
    }
 }
 
@@ -126,6 +139,9 @@ impl Shell for MockShell {
    fn command_output(&self, program: &str, args: &[&str]) -> Result<String, ShellError> {
       let call = format_command(program, args);
       self.calls.borrow_mut().push(call.clone());
+      if let Some(result) = self.command_output_results.borrow_mut().pop_front() {
+         return result.map_err(ShellError::Failed);
+      }
       if !self.command_output_ok {
          return Err(ShellError::Failed(format!("'{call}' failed (mocked)")));
       }
@@ -374,6 +390,24 @@ mod tests {
       let result = shell.run_command("x", "false", &[], &mut out, default_mode()).unwrap();
       assert!(!result.success);
       assert_eq!(result.stderr, "");
+   }
+
+   // -----------------------------------------------------------------------
+   // command_output_results queue
+   // -----------------------------------------------------------------------
+
+   #[test]
+   fn command_output_queue_consumed_in_order_then_falls_back() {
+      let shell = MockShell::new();
+      shell.push_output(Err("not pinned".to_string()));
+      shell.push_output(Ok("/n/bin/node\n".to_string()));
+      let first = shell.command_output("nub", &["node", "which"]);
+      let second = shell.command_output("nub", &["node", "which"]).unwrap();
+      let third = shell.command_output("nub", &["node", "which"]).unwrap();
+      assert!(matches!(first, Err(ShellError::Failed(ref m)) if m.contains("not pinned")));
+      assert_eq!(second, "/n/bin/node\n");
+      assert_eq!(third, "");
+      assert_eq!(shell.calls().len(), 3);
    }
 
    // -----------------------------------------------------------------------
