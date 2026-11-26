@@ -40,7 +40,9 @@ pub struct MockShell {
    /// Queue of results for `command_output` calls; pops front on each call.
    /// `Err(message)` becomes a `ShellError::Failed`. If empty, falls back to
    /// `command_output_ok` / `command_output_value`.
-   pub command_output_results: RefCell<VecDeque<Result<String, String>>>
+   pub command_output_results: RefCell<VecDeque<Result<String, String>>>,
+   /// The env passed to each `run_command_with_env` call, in call order.
+   pub env_calls: RefCell<Vec<Vec<(String, String)>>>
 }
 
 impl Default for MockShell {
@@ -62,13 +64,19 @@ impl MockShell {
          command_output_ok: true,
          exec_capture_results: RefCell::new(VecDeque::new()),
          run_command_results: RefCell::new(VecDeque::new()),
-         command_output_results: RefCell::new(VecDeque::new())
+         command_output_results: RefCell::new(VecDeque::new()),
+         env_calls: RefCell::new(Vec::new())
       }
    }
 
    /// Return a snapshot of all calls recorded so far.
    pub fn calls(&self) -> Vec<String> {
       self.calls.borrow().clone()
+   }
+
+   /// Return the env of every `run_command_with_env` call so far.
+   pub fn envs(&self) -> Vec<Vec<(String, String)>> {
+      self.env_calls.borrow().clone()
    }
 
    /// Mark `program` as absent so `command_exists(program)` returns `false`
@@ -117,6 +125,19 @@ impl Shell for MockShell {
       let result =
          self.run_command_results.borrow_mut().pop_front().unwrap_or_else(|| CommandResult::fake(self.run_success));
       Ok(result)
+   }
+
+   fn run_command_with_env(
+      &self,
+      label: &str,
+      program: &str,
+      args: &[&str],
+      env: &[(String, String)],
+      output: &mut dyn Output,
+      mode: OutputMode
+   ) -> Result<CommandResult, ShellError> {
+      self.env_calls.borrow_mut().push(env.to_vec());
+      self.run_command(label, program, args, output, mode)
    }
 
    fn shell_exec(
@@ -390,6 +411,20 @@ mod tests {
       let result = shell.run_command("x", "false", &[], &mut out, default_mode()).unwrap();
       assert!(!result.success);
       assert_eq!(result.stderr, "");
+   }
+
+   // -----------------------------------------------------------------------
+   // run_command_with_env
+   // -----------------------------------------------------------------------
+
+   #[test]
+   fn run_command_with_env_records_the_env_beside_the_call() {
+      let shell = MockShell::new();
+      let mut out = StringOutput::new();
+      let env = vec![("PATH".to_string(), "/n/bin".to_string())];
+      shell.run_command_with_env("x", "nub", &["install"], &env, &mut out, default_mode()).unwrap();
+      assert_eq!(shell.calls(), vec!["nub install"]);
+      assert_eq!(shell.envs(), vec![env]);
    }
 
    // -----------------------------------------------------------------------
