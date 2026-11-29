@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+## [0.8.2] — 2026-11-29
+
+### Added
+
+- `MockShell::push_output` and the `command_output_results` queue: script a
+  sequence of `command_output` results, including failures. An empty queue falls
+  back to `command_output_ok` / `command_output_value`.
+- `MockShell::envs` and the `env_calls` field: the environment passed to each
+  `run_command_with_env` call, in call order.
+
 ## [0.8.1] — 2026-09-26
 
 ### Added
@@ -338,6 +348,7 @@ No public item was removed or renamed.
   in `lib.rs`.
 - MIT OR Apache-2.0 dual license.
 
+[0.8.2]: https://github.com/jasontaylor137/jt-consoleutils/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/jasontaylor137/jt-consoleutils/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jasontaylor137/jt-consoleutils/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/jasontaylor137/jt-consoleutils/compare/v0.7.0...v0.7.1
